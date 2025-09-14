@@ -1,0 +1,78 @@
+version: '3'
+
+services:
+  db:
+    image: postgres:15
+    restart: always
+    volumes:
+      - db:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: nextcloud
+      POSTGRES_USER: nextclouduser
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    networks:
+      - nextcloud_net
+
+  redis:
+    image: redis:7-alpine
+    restart: always
+    networks:
+      - nextcloud_net
+
+  app:
+    image: nextcloud:27-fpm
+    restart: always
+    ports:
+      - 9000 # Only if you want to access FPM directly, not usually needed
+    links:
+      - db
+      - redis
+    volumes:
+      - nextcloud:/var/www/html
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: nextcloud
+      POSTGRES_USER: nextclouduser
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      REDIS_HOST: redis
+      PHP_UPLOAD_LIMIT: 10G # Adjust as needed
+      PHP_MEMORY_LIMIT: 512M # Adjust as needed
+      # For trusted proxies if using NGINX, replace with your NGINX IP or range
+      TRUSTED_PROXIES: 172.16.0.0/12 # Example for Docker default bridge network range
+      # Nextcloud's overwrite parameters (important for external access)
+      OVERWRITEPROTOCOL: https
+      OVERWRITECLIURL: ${OVERWRITECLIURL}
+      TRUSTED_DOMAINS: ${TRUSTED_DOMAINS}
+    depends_on:
+      - db
+      - redis
+    networks:
+      - nextcloud_net
+
+  web:
+    image: nginx:alpine
+    restart: always
+    ports:
+      - 80:80
+      - 443:443 # Only if you configure SSL in Nginx directly
+    volumes:
+      - nextcloud:/var/www/html:ro # Read-only access to Nextcloud files for Nginx
+      - ./nginx/site.conf:/etc/nginx/conf.d/default.conf:ro
+      # Uncomment and provide if you want NGINX to handle SSL
+      # - ./nginx/certs:/etc/nginx/certs:ro
+    environment:
+      VIRTUAL_HOST: ${VIRTUAL_HOST}
+      LETSENCRYPT_HOST: ${LETSENCRYPT_HOST}
+      LETSENCRYPT_EMAIL: ${LETSENCRYPT_EMAIL}
+    depends_on:
+      - app
+    networks:
+      - nextcloud_net
+
+volumes:
+  db:
+  nextcloud:
+
+networks:
+  nextcloud_net:
+    driver: bridge
